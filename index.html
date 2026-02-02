@@ -1,0 +1,465 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=0">
+    <title>EPSystems - Gestión de Cotizaciones</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.5.23/jspdf.plugin.autotable.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/PapaParse/5.3.2/papaparse.min.js"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;600;700&display=swap" rel="stylesheet">
+    <style>
+        :root { --primary-color: #04152f; }
+        body { font-family: 'Inter', sans-serif; background-color: #f4f7fa; -webkit-tap-highlight-color: transparent; }
+        .bg-primary { background-color: var(--primary-color); }
+        .tab-active { border-bottom: 3px solid var(--primary-color); color: var(--primary-color); font-weight: 700; }
+        .btn-primary { background-color: var(--primary-color); color: white; transition: all 0.2s ease; cursor: pointer; }
+        .sync-loading { animation: spin 1s linear infinite; }
+        @keyframes spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
+        .toast { position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); background: rgba(0,0,0,0.8); color: white; padding: 12px 24px; border-radius: 50px; z-index: 1000; display: none; font-size: 14px; }
+    </style>
+</head>
+<body class="pb-10">
+
+    <div id="toast" class="toast"></div>
+
+    <header class="bg-primary text-white p-6 shadow-lg mb-4">
+        <div class="container mx-auto flex justify-between items-center">
+            <div class="flex items-center gap-4">
+                <div id="logo-container" class="bg-white p-1 rounded-lg w-12 h-12 flex items-center justify-center overflow-hidden">
+                    <svg id="default-logo-svg" width="30" height="30" viewBox="0 0 100 100" fill="none">
+                        <rect width="100" height="100" rx="20" fill="#04152f"/>
+                        <path d="M30 30H70V45H45V55H65V70H30V30Z" fill="white"/>
+                    </svg>
+                    <img id="header-logo-img" class="hidden max-w-full max-h-full object-contain">
+                </div>
+                <div>
+                    <h1 class="text-xl font-bold leading-none">EPSystems</h1>
+                    <p class="text-[10px] opacity-70 uppercase tracking-widest mt-1">Computación & Soporte</p>
+                </div>
+            </div>
+            <div id="clock" class="text-xs font-mono hidden sm:block opacity-60"></div>
+        </div>
+    </header>
+
+    <main class="container mx-auto px-4 max-w-5xl">
+        <div class="flex border-b border-gray-200 mb-6 bg-white rounded-t-lg sticky top-0 z-30 shadow-sm">
+            <button onclick="switchTab('tab-cotizacion')" id="btn-tab-cotizacion" class="flex-1 py-4 text-center tab-active transition-all">Cotización</button>
+            <button onclick="switchTab('tab-inventario')" id="btn-tab-inventario" class="flex-1 py-4 text-center text-gray-500 hover:text-primary transition-all">Configuración</button>
+        </div>
+
+        <section id="tab-cotizacion" class="tab-content">
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
+                <div class="space-y-4">
+                    <div class="bg-white p-5 rounded-xl shadow-sm border border-gray-100">
+                        <h2 class="text-sm font-bold text-gray-400 uppercase mb-4 tracking-wider">Cliente</h2>
+                        <input type="text" id="client-name" class="w-full border border-gray-200 p-3 rounded-lg mb-3 outline-none" placeholder="Nombre completo">
+                        <input type="tel" id="client-phone" class="w-full border border-gray-200 p-3 rounded-lg outline-none" placeholder="Teléfono">
+                    </div>
+
+                    <div class="bg-white p-5 rounded-xl shadow-sm border border-gray-100">
+                        <h2 class="text-sm font-bold text-gray-400 uppercase mb-4 tracking-wider">Añadir Item</h2>
+                        <select id="select-product" class="w-full border border-gray-200 p-3 rounded-lg mb-4 bg-gray-50"></select>
+                        <div class="flex gap-2 mb-4">
+                            <div class="flex-1">
+                                <label class="text-[10px] font-bold text-gray-400 block mb-1">CANTIDAD</label>
+                                <input type="number" id="input-qty" value="1" min="1" class="w-full border border-gray-200 p-3 rounded-lg">
+                            </div>
+                        </div>
+                        <button onclick="addToQuote()" class="w-full btn-primary py-3.5 rounded-lg font-bold shadow-md">Agregar a la lista</button>
+                    </div>
+                </div>
+
+                <div class="md:col-span-2 space-y-4">
+                    <div class="bg-white rounded-xl shadow-sm border border-gray-100 overflow-hidden flex flex-col">
+                        <div class="p-4 border-b bg-gray-50/50 flex justify-between items-center">
+                            <h2 class="font-bold text-gray-700">Detalle de Cotización</h2>
+                            <span id="items-count" class="text-[10px] bg-white px-2 py-1 rounded border font-bold text-gray-500">0 LÍNEAS</span>
+                        </div>
+                        <div class="overflow-x-auto min-h-[300px]">
+                            <table class="w-full text-left text-sm">
+                                <thead class="bg-gray-50/50 text-gray-400 text-[10px] uppercase font-bold">
+                                    <tr>
+                                        <th class="p-4">Descripción</th>
+                                        <th class="p-4 text-center">Cant</th>
+                                        <th class="p-4 text-right">Total</th>
+                                        <th class="p-4 text-center">Orden</th>
+                                        <th class="p-4"></th>
+                                    </tr>
+                                </thead>
+                                <tbody id="quote-items-body" class="divide-y divide-gray-50"></tbody>
+                            </table>
+                            <div id="empty-state" class="py-20 text-center text-gray-400 italic">No hay productos en la lista</div>
+                        </div>
+                    </div>
+
+                    <div class="bg-white p-6 rounded-xl shadow-sm border border-gray-100">
+                        <div class="grid grid-cols-2 gap-4 mb-6">
+                            <div class="p-4 bg-gray-50 rounded-xl">
+                                <p class="text-[10px] font-bold text-gray-400">SUBTOTAL</p>
+                                <p id="total-subtotal" class="text-xl font-bold text-gray-700">$0.00</p>
+                            </div>
+                            <div class="p-4 bg-gray-50 rounded-xl">
+                                <p class="text-[10px] font-bold text-gray-400">IVA (15%)</p>
+                                <p id="total-iva" class="text-xl font-bold text-gray-700">$0.00</p>
+                            </div>
+                        </div>
+                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 mb-6">
+                            <div class="p-5 bg-blue-50 rounded-xl border border-blue-100">
+                                <p class="text-[10px] font-bold text-blue-600">EFECTIVO</p>
+                                <p id="total-cash" class="text-3xl font-black text-blue-900">$0.00</p>
+                            </div>
+                            <div class="p-5 bg-indigo-50 rounded-xl border border-indigo-100">
+                                <p class="text-[10px] font-bold text-indigo-600">TARJETA (+5%)</p>
+                                <p id="total-card" class="text-3xl font-black text-indigo-900">$0.00</p>
+                            </div>
+                        </div>
+                        <div class="flex flex-col sm:flex-row gap-3">
+                            <button onclick="generatePDF()" id="btn-generate-pdf" class="flex-1 btn-primary py-4 rounded-xl font-bold text-lg">Descargar PDF</button>
+                            <button onclick="shareQuote()" class="flex-1 bg-green-600 text-white py-4 rounded-xl font-bold text-lg">WhatsApp</button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <section id="tab-inventario" class="tab-content hidden space-y-6">
+            <div class="bg-white rounded-xl shadow-sm border border-blue-200 p-5 border-l-4 border-l-blue-600">
+                <h2 class="text-lg font-bold text-blue-900 mb-2">Sincronizar Inventario</h2>
+                <div class="flex flex-col sm:flex-row gap-2">
+                    <input type="text" id="gsheets-url" class="flex-1 border border-gray-200 p-3 rounded-lg text-sm bg-gray-50" placeholder="URL de Google Sheets (CSV)">
+                    <button onclick="syncFromGoogleSheets()" id="btn-sync" class="bg-blue-600 text-white px-6 py-3 rounded-lg font-bold flex items-center justify-center gap-2">
+                        <svg id="sync-icon" class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"></path></svg>
+                        Sincronizar
+                    </button>
+                </div>
+            </div>
+
+            <div class="bg-white rounded-xl shadow-sm border border-gray-100 p-5">
+                <h2 class="text-lg font-bold mb-4">Logo de Empresa</h2>
+                <div class="flex items-center gap-6">
+                    <div class="w-24 h-24 border border-dashed border-gray-200 rounded-xl flex items-center justify-center bg-gray-50 overflow-hidden">
+                        <img id="logo-preview-img" class="hidden max-w-full max-h-full object-contain p-2">
+                        <span id="preview-text" class="text-[10px] text-gray-400">Sin Logo</span>
+                    </div>
+                    <div class="flex-1 space-y-3">
+                        <input type="file" id="user-logo-input" accept="image/*" class="hidden" onchange="handleLogoUpload(this)">
+                        <label for="user-logo-input" class="inline-block px-4 py-2 bg-gray-100 rounded-lg font-bold cursor-pointer text-sm">Cambiar Imagen</label>
+                        <button onclick="removeLogo()" id="btn-remove-logo" class="block text-red-600 font-bold text-xs hidden">Quitar Logo</button>
+                    </div>
+                </div>
+            </div>
+
+            <div class="bg-white rounded-xl shadow-sm border border-gray-100 overflow-hidden">
+                <div class="p-4 border-b bg-gray-50"><h2 class="font-bold">Inventario Local</h2></div>
+                <div class="overflow-x-auto">
+                    <table class="w-full text-left text-sm">
+                        <thead class="bg-gray-50 text-[10px] font-bold text-gray-400 uppercase">
+                            <tr><th class="p-4">Producto</th><th class="p-4">Precio</th><th class="p-4 text-right"></th></tr>
+                        </thead>
+                        <tbody id="inventory-table-body" class="divide-y divide-gray-100"></tbody>
+                    </table>
+                </div>
+            </div>
+        </section>
+    </main>
+
+    <script>
+        let inventory = JSON.parse(localStorage.getItem('eps_inv')) || [];
+        let quoteItems = [];
+        let logoBase64 = localStorage.getItem('eps_logo') || null;
+
+        window.onload = () => {
+            renderInventory(); 
+            updateProductSelect(); 
+            applyLogoState();
+            const savedUrl = localStorage.getItem('eps_url');
+            if (savedUrl) document.getElementById('gsheets-url').value = savedUrl;
+        };
+
+        function showToast(msg) {
+            const t = document.getElementById('toast');
+            t.innerText = msg; t.style.display = 'block';
+            setTimeout(() => t.style.display = 'none', 3000);
+        }
+
+        function switchTab(id) {
+            document.querySelectorAll('.tab-content').forEach(t => t.classList.add('hidden'));
+            document.getElementById(id).classList.remove('hidden');
+            document.querySelectorAll('[id^="btn-tab"]').forEach(b => b.classList.remove('tab-active', 'text-gray-500'));
+            document.getElementById('btn-' + id).classList.add('tab-active');
+        }
+
+        function handleLogoUpload(input) {
+            const file = input.files[0];
+            if (!file) return;
+            const reader = new FileReader();
+            reader.onload = (e) => {
+                logoBase64 = e.target.result;
+                localStorage.setItem('eps_logo', logoBase64);
+                applyLogoState();
+            };
+            reader.readAsDataURL(file);
+        }
+
+        function removeLogo() {
+            logoBase64 = null;
+            localStorage.removeItem('eps_logo');
+            applyLogoState();
+        }
+
+        function applyLogoState() {
+            const hImg = document.getElementById('header-logo-img');
+            const hSvg = document.getElementById('default-logo-svg');
+            const pImg = document.getElementById('logo-preview-img');
+            const pTxt = document.getElementById('preview-text');
+            const rBtn = document.getElementById('btn-remove-logo');
+            
+            if (logoBase64) {
+                hImg.src = pImg.src = logoBase64;
+                hImg.classList.remove('hidden'); hSvg.classList.add('hidden');
+                pImg.classList.remove('hidden'); pTxt.classList.add('hidden');
+                rBtn.classList.remove('hidden');
+            } else {
+                hImg.classList.add('hidden'); hSvg.classList.remove('hidden');
+                pImg.classList.add('hidden'); pTxt.classList.remove('hidden');
+                rBtn.classList.add('hidden');
+            }
+        }
+
+        function parsePrice(val) {
+            if (!val) return 0;
+            let p = val.toString().trim().replace('$', '').replace(/\s/g, '');
+            if (p.includes(',') && p.includes('.')) {
+                if (p.indexOf(',') > p.indexOf('.')) p = p.replace(/\./g, '').replace(',', '.');
+                else p = p.replace(/,/g, '');
+            } else if (p.includes(',')) {
+                p = p.replace(',', '.');
+            }
+            return parseFloat(p) || 0;
+        }
+
+        async function syncFromGoogleSheets() {
+            let url = document.getElementById('gsheets-url').value.trim();
+            if (!url) return showToast("Falta URL");
+            if (url.includes('/edit')) url = url.split('/edit')[0] + '/export?format=csv';
+
+            const icon = document.getElementById('sync-icon');
+            icon.classList.add('sync-loading');
+
+            Papa.parse(url, {
+                download: true, header: true, skipEmptyLines: true,
+                complete: (results) => {
+                    icon.classList.remove('sync-loading');
+                    if (results.data) {
+                        inventory = results.data.map(row => {
+                            const name = row['Descripción'] || row['Item'] || Object.values(row)[0];
+                            const priceRaw = row['Precio'] || row['PVP'] || Object.values(row)[1];
+                            return { name: name?.toString().trim(), price: parsePrice(priceRaw) };
+                        }).filter(i => i.price > 0);
+                        localStorage.setItem('eps_inv', JSON.stringify(inventory));
+                        localStorage.setItem('eps_url', url);
+                        renderInventory(); updateProductSelect();
+                        showToast("Sincronizado correctamente");
+                    }
+                },
+                error: () => { icon.classList.remove('sync-loading'); showToast("Error de conexión"); }
+            });
+        }
+
+        function renderInventory() {
+            const b = document.getElementById('inventory-table-body');
+            b.innerHTML = inventory.map((p, i) => `
+                <tr>
+                    <td class="p-4 font-medium">${p.name}</td>
+                    <td class="p-4 text-blue-600 font-bold">$${p.price.toFixed(2)}</td>
+                    <td class="p-4 text-right"><button onclick="deleteInv(${i})" class="text-red-300">✕</button></td>
+                </tr>`).join('');
+        }
+
+        function deleteInv(i) {
+            inventory.splice(i, 1);
+            localStorage.setItem('eps_inv', JSON.stringify(inventory));
+            renderInventory(); updateProductSelect();
+        }
+
+        function updateProductSelect() {
+            const s = document.getElementById('select-product');
+            s.innerHTML = '<option value="">Seleccionar...</option>' + 
+                inventory.map((p, i) => `<option value="${i}">${p.name} ($${p.price.toFixed(2)})</option>`).join('');
+        }
+
+        function addToQuote() {
+            const idx = document.getElementById('select-product').value;
+            const qty = parseInt(document.getElementById('input-qty').value);
+            if (idx === "") return;
+            quoteItems.push({ ...inventory[idx], qty, id: Date.now() });
+            renderQuote();
+        }
+
+        function move(index, dir) {
+            const next = index + dir;
+            if (next < 0 || next >= quoteItems.length) return;
+            [quoteItems[index], quoteItems[next]] = [quoteItems[next], quoteItems[index]];
+            renderQuote();
+        }
+
+        function renderQuote() {
+            const b = document.getElementById('quote-items-body');
+            let sub = 0;
+            document.getElementById('empty-state').classList.toggle('hidden', quoteItems.length > 0);
+            b.innerHTML = quoteItems.map((it, i) => {
+                const total = it.price * it.qty; sub += total;
+                return `
+                <tr>
+                    <td class="p-4"><b>${it.name}</b><br><small>$${it.price.toFixed(2)}</small></td>
+                    <td class="p-4 text-center">${it.qty}</td>
+                    <td class="p-4 text-right font-bold">$${total.toFixed(2)}</td>
+                    <td class="p-4 text-center">
+                        <button onclick="move(${i}, -1)" class="px-1 text-gray-400">▲</button>
+                        <button onclick="move(${i}, 1)" class="px-1 text-gray-400">▼</button>
+                    </td>
+                    <td class="p-4"><button onclick="quoteItems.splice(${i},1);renderQuote();" class="text-red-300">✕</button></td>
+                </tr>`;
+            }).join('');
+            
+            const iva = sub * 0.15;
+            const tot = sub + iva;
+            document.getElementById('total-subtotal').innerText = `$${sub.toFixed(2)}`;
+            document.getElementById('total-iva').innerText = `$${iva.toFixed(2)}`;
+            document.getElementById('total-cash').innerText = `$${tot.toFixed(2)}`;
+            document.getElementById('total-card').innerText = `$${(tot * 1.05).toFixed(2)}`;
+            document.getElementById('items-count').innerText = `${quoteItems.length} LÍNEAS`;
+        }
+
+        function generatePDF() {
+            if (!quoteItems.length) return;
+            const { jsPDF } = window.jspdf;
+            const doc = new jsPDF();
+            const clientRaw = document.getElementById('client-name').value || "Consumidor_Final";
+            const clientPhone = document.getElementById('client-phone').value || "";
+            const clientFileName = clientRaw.trim().replace(/\s+/g, '_');
+            
+            const now = new Date();
+            const day = String(now.getDate()).padStart(2, '0');
+            const month = String(now.getMonth() + 1).padStart(2, '0');
+            const year = now.getFullYear();
+            const dateStr = `${day}${month}${year}`;
+
+            // --- ENCABEZADO TIPO IMAGEN ---
+            // Franja Azul Superior
+            doc.setFillColor(4, 21, 47);
+            doc.rect(0, 0, 210, 45, 'F');
+
+            // Logo y Nombre Empresa
+            if(logoBase64) {
+                try { 
+                    doc.addImage(logoBase64, 'PNG', 15, 7, 30, 30); 
+                } catch(e){}
+            }
+            doc.setTextColor(255, 255, 255);
+            doc.setFontSize(26);
+            doc.setFont(undefined, 'bold');
+            doc.text("EPSystems", 50, 22);
+            doc.setFontSize(9);
+            doc.setFont(undefined, 'normal');
+            doc.text("Computación & Soporte", 50, 28);
+
+            // Datos de Contacto Empresa (Derecha)
+            doc.setFontSize(8);
+            doc.text("Telf: 0963682159", 195, 15, {align: 'right'});
+            doc.text("Email: ventas@epsystems.com", 195, 20, {align: 'right'});
+            doc.text("Web: www.epsystems.com", 195, 25, {align: 'right'});
+            doc.text("Ubicación: Quito, Ecuador", 195, 30, {align: 'right'});
+
+            // --- CUADRO INFORMACIÓN COTIZACIÓN ---
+            doc.setFillColor(245, 247, 250);
+            doc.rect(15, 50, 180, 25, 'F');
+            doc.setDrawColor(220, 220, 220);
+            doc.rect(15, 50, 180, 25);
+
+            doc.setTextColor(4, 21, 47);
+            doc.setFontSize(10);
+            doc.setFont(undefined, 'bold');
+            doc.text("DATOS DEL CLIENTE", 20, 57);
+            doc.setFont(undefined, 'normal');
+            doc.text(`Nombre: ${clientRaw.toUpperCase()}`, 20, 64);
+            doc.text(`Teléfono: ${clientPhone}`, 20, 70);
+
+            doc.setFont(undefined, 'bold');
+            doc.text("DETALLES", 130, 57);
+            doc.setFont(undefined, 'normal');
+            doc.text(`Fecha: ${new Date().toLocaleDateString()}`, 130, 64);
+            doc.text(`Documento: #${dateStr.slice(0,4)}-${Math.floor(Math.random()*1000)}`, 130, 70);
+
+            // --- TABLA DE PRODUCTOS ---
+            const body = quoteItems.map((it, idx) => [
+                idx+1, 
+                it.name.toUpperCase(), 
+                it.qty, 
+                `$${it.price.toFixed(2)}`, 
+                `$${(it.price * it.qty).toFixed(2)}`
+            ]);
+
+            doc.autoTable({
+                startY: 85,
+                head: [['ITEM', 'DESCRIPCIÓN', 'CANT', 'P. UNITARIO', 'TOTAL']],
+                body: body,
+                theme: 'striped',
+                headStyles: { 
+                    fillColor: [4, 21, 47], 
+                    fontSize: 9, 
+                    halign: 'center',
+                    fontStyle: 'bold'
+                },
+                columnStyles: {
+                    0: { halign: 'center', cellWidth: 15 },
+                    1: { cellWidth: 'auto' },
+                    2: { halign: 'center', cellWidth: 20 },
+                    3: { halign: 'right', cellWidth: 30 },
+                    4: { halign: 'right', cellWidth: 30 }
+                },
+                styles: { fontSize: 8, cellPadding: 4 }
+            });
+
+            // --- TOTALES ---
+            const finalY = doc.lastAutoTable.finalY + 10;
+            const sub = quoteItems.reduce((a, b) => a + (b.price * b.qty), 0);
+            const iva = sub * 0.15;
+            const total = sub + iva;
+
+            doc.setFontSize(9);
+            doc.setTextColor(100);
+            doc.text("Subtotal:", 145, finalY);
+            doc.text(`$${sub.toFixed(2)}`, 190, finalY, {align:'right'});
+
+            doc.text("IVA (15%):", 145, finalY + 7);
+            doc.text(`$${iva.toFixed(2)}`, 190, finalY + 7, {align:'right'});
+
+            doc.setFillColor(4, 21, 47);
+            doc.rect(140, finalY + 12, 55, 10, 'F');
+            doc.setTextColor(255);
+            doc.setFont(undefined, 'bold');
+            doc.text("TOTAL:", 145, finalY + 18.5);
+            doc.text(`$${total.toFixed(2)}`, 190, finalY + 18.5, {align:'right'});
+
+            // Nota al pie
+            doc.setTextColor(150);
+            doc.setFontSize(7);
+            doc.setFont(undefined, 'italic');
+            doc.text("Gracias por su preferencia. Cotización válida por 5 días.", 105, 285, {align: 'center'});
+            
+            doc.save(`CotizaciónEPSystems_${clientFileName}_${dateStr}.pdf`);
+        }
+
+        function shareQuote() {
+            const sub = quoteItems.reduce((a, b) => a + (b.price * b.qty), 0);
+            let msg = `*EPSystems Cotización*\nCliente: ${document.getElementById('client-name').value || 'Final'}\n\n`;
+            quoteItems.forEach(it => msg += `- ${it.name} (x${it.qty}): $${(it.price * it.qty).toFixed(2)}\n`);
+            msg += `\n*TOTAL EFECTIVO: $${(sub*1.15).toFixed(2)}*`;
+            window.open(`https://wa.me/?text=${encodeURIComponent(msg)}`);
+        }
+    </script>
+</body>
+</html>
